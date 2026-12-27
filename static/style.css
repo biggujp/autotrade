@@ -116,3 +116,5 @@ button.tab.active { color: var(--accent); font-weight: 700; }
   section[data-tab="orders"] .card { flex: 1 1 200px; }
   #sparkline { max-height: 60px; }
 }
+
+.hidden { display: none; }

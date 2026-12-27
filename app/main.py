@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from .engine import Engine
 
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 
@@ -43,6 +44,7 @@ class PlaceOrderRequest(BaseModel):
 
 
 class ConfigUpdate(BaseModel):
+    strategy_type: Optional[str] = None
     fast_period: Optional[int] = None
     slow_period: Optional[int] = None
     order_quantity: Optional[int] = None
@@ -139,7 +141,8 @@ def get_config():
 @app.post("/api/config")
 def update_config(payload: ConfigUpdate):
     try:
-        engine.set_config(fast_period=payload.fast_period,
+        engine.set_config(strategy_type=payload.strategy_type,
+                          fast_period=payload.fast_period,
                           slow_period=payload.slow_period,
                           order_quantity=payload.order_quantity,
                           tick_interval=payload.tick_interval)

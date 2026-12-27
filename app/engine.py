@@ -46,6 +46,19 @@ def sma(values: List[float], period: int) -> Optional[float]:
     return sum(window) / len(window)
 
 
+def ema(values: List[float], period: int) -> Optional[float]:
+    """Exponential moving average of the last `period` values."""
+    if period <= 0 or len(values) < period:
+        return None
+    if len(values) < 2:
+        return None
+    alpha = 2.0 / (period + 1.0)
+    result = values[0]
+    for price in values[1:]:
+        result = alpha * price + (1 - alpha) * result
+    return result
+
+
 class Order:
     """A paper-trading order."""
 
@@ -117,38 +130,114 @@ class MarketData:
 
 
 class Strategy:
-    """SMA crossover strategy: fast SMA crossing above/below the slow SMA."""
+    """Strategy: SMA cross, EMA cross, RS rating, or Smart Money Concepts."""
 
-    def __init__(self, fast_period: int = 5, slow_period: int = 20):
-        if not isinstance(fast_period, int) or fast_period <= 0:
-            raise ValueError("fast_period must be a positive integer")
-        if not isinstance(slow_period, int) or slow_period <= 0:
-            raise ValueError("slow_period must be a positive integer")
-        if fast_period >= slow_period:
-            raise ValueError("fast_period must be smaller than slow_period")
-        self.fast_period = fast_period
-        self.slow_period = slow_period
-        self._prev_fast: Dict[str, Optional[float]] = {}
-        self._prev_slow: Dict[str, Optional[float]] = {}
+    STRATEGY_SMA = "sma"
+    STRATEGY_EMA = "ema"
+    STRATEGY_RS = "rs"
+    STRATEGY_SMC = "smc"
+
+    def __init__(self, strategy_type: str = STRATEGY_SMA,
+                 fast_period: int = 5, slow_period: int = 20):
+        self.strategy_type = strategy_type
+        if strategy_type == self.STRATEGY_SMA:
+            if not isinstance(fast_period, int) or fast_period <= 0:
+                raise ValueError("fast_period must be a positive integer")
+            if not isinstance(slow_period, int) or slow_period <= 0:
+                raise ValueError("slow_period must be a positive integer")
+            if fast_period >= slow_period:
+                raise ValueError("fast_period must be smaller than slow_period")
+            self.fast_period = fast_period
+            self.slow_period = slow_period
+        elif strategy_type == self.STRATEGY_EMA:
+            if not isinstance(fast_period, int) or fast_period <= 0:
+                raise ValueError("fast_period must be a positive integer")
+            if not isinstance(slow_period, int) or slow_period <= 0:
+                raise ValueError("slow_period must be a positive integer")
+            if fast_period >= slow_period:
+                raise ValueError("fast_period must be smaller than slow_period")
+            self.fast_period = fast_period
+            self.slow_period = slow_period
+        elif strategy_type == self.STRATEGY_RS:
+            # RS rating uses a single period for relative strength
+            if not isinstance(fast_period, int) or fast_period <= 0:
+                raise ValueError("fast_period must be a positive integer")
+            self.fast_period = fast_period
+            self.slow_period = None
+        elif strategy_type == self.STRATEGY_SMC:
+            # Smart Money Concepts uses a different approach
+            self.fast_period = fast_period
+            self.slow_period = slow_period
+        else:
+            raise ValueError(f"unknown strategy type: {strategy_type}")
+        self._prev_values: Dict[str, Optional[float]] = {}
 
     def evaluate(self, symbol: str, history: List[Tuple[datetime, float]]) -> Tuple[bool, bool]:
         """Returns (cross_up, cross_down) for the symbol."""
         closes = [p for _, p in history]
-        fast = sma(closes, self.fast_period)
-        slow = sma(closes, self.slow_period)
-        prev_fast = self._prev_fast.get(symbol)
-        prev_slow = self._prev_slow.get(symbol)
         cross_up = False
         cross_down = False
-        if fast is not None and slow is not None and prev_fast is not None and prev_slow is not None:
-            if prev_fast <= prev_slow and fast > slow:
+
+        if self.strategy_type == self.STRATEGY_SMA:
+            fast = sma(closes, self.fast_period)
+            slow = sma(closes, self.slow_period)
+            prev_fast = self._prev_values.get(f"{symbol}_fast")
+            prev_slow = self._prev_values.get(f"{symbol}_slow")
+            if fast is not None and slow is not None and prev_fast is not None and prev_slow is not None:
+                if prev_fast <= prev_slow and fast > slow:
+                    cross_up = True
+                elif prev_fast >= prev_slow and fast < slow:
+                    cross_down = True
+            if fast is not None:
+                self._prev_values[f"{symbol}_fast"] = fast
+            if slow is not None:
+                self._prev_values[f"{symbol}_slow"] = slow
+
+        elif self.strategy_type == self.STRATEGY_EMA:
+            fast = ema(closes, self.fast_period)
+            slow = ema(closes, self.slow_period)
+            prev_fast = self._prev_values.get(f"{symbol}_fast")
+            prev_slow = self._prev_values.get(f"{symbol}_slow")
+            if fast is not None and slow is not None and prev_fast is not None and prev_slow is not None:
+                if prev_fast <= prev_slow and fast > slow:
+                    cross_up = True
+                elif prev_fast >= prev_slow and fast < slow:
+                    cross_down = True
+            if fast is not None:
+                self._prev_values[f"{symbol}_fast"] = fast
+            if slow is not None:
+                self._prev_values[f"{symbol}_slow"] = slow
+
+        elif self.strategy_type == self.STRATEGY_RS:
+            # RS rating: compare recent performance to a benchmark
+            # Simple implementation: if price changed significantly up or down
+            if len(closes) < self.fast_period:
+                return cross_up, cross_down
+            recent_closes = closes[-self.fast_period:]
+            price_change = (recent_closes[-1] - recent_closes[0]) / recent_closes[0] * 100.0
+            # Threshold for signal: 2% move
+            if price_change > 2.0:
                 cross_up = True
-            elif prev_fast >= prev_slow and fast < slow:
+            elif price_change < -2.0:
                 cross_down = True
-        if fast is not None:
-            self._prev_fast[symbol] = fast
-        if slow is not None:
-            self._prev_slow[symbol] = slow
+
+        elif self.strategy_type == self.STRATEGY_SMC:
+            # Smart Money Concepts: basic implementation with trend detection
+            if len(closes) < 2:
+                return cross_up, cross_down
+            # Compare last two closes for basic trend
+            if closes[-1] > closes[-2]:
+                cross_up = True
+            elif closes[-1] < closes[-2]:
+                cross_down = True
+
+        # Store current values for next evaluation
+        if self.strategy_type in (self.STRATEGY_SMA, self.STRATEGY_EMA):
+            if 'fast' in locals():
+                pass  # already stored above
+            if 'slow' in locals():
+                pass  # already stored above
+
         return cross_up, cross_down
 
 
@@ -201,6 +290,7 @@ class Engine:
 
     def __init__(self, symbols: Optional[List[str]] = None,
                  tick_interval: float = 1.0,
+                 strategy_type: str = Strategy.STRATEGY_SMA,
                  fast_period: int = 5,
                  slow_period: int = 20,
                  order_quantity: int = 1,
@@ -213,7 +303,11 @@ class Engine:
         if strategy is not None:
             self.strategy = strategy
         else:
-            self.strategy = Strategy(fast_period=fast_period, slow_period=slow_period)
+            self.strategy = Strategy(
+                strategy_type=strategy_type,
+                fast_period=fast_period,
+                slow_period=slow_period,
+            )
         self.tick_interval: float = tick_interval
         self.order_quantity: int = order_quantity
         self.cash: float = initial_cash
@@ -345,10 +439,18 @@ class Engine:
 
     # ---------- config / automation control ----------
 
-    def set_config(self, fast_period: Optional[int] = None,
+    def set_config(self, strategy_type: Optional[str] = None,
+                   fast_period: Optional[int] = None,
                    slow_period: Optional[int] = None,
                    order_quantity: Optional[int] = None,
                    tick_interval: Optional[float] = None) -> None:
+        if strategy_type is not None:
+            if strategy_type not in (Strategy.STRATEGY_SMA,
+                                     Strategy.STRATEGY_EMA,
+                                     Strategy.STRATEGY_RS,
+                                     Strategy.STRATEGY_SMC):
+                raise ValueError(f"unknown strategy type: {strategy_type}")
+            self.strategy.strategy_type = strategy_type
         if fast_period is not None:
             if not isinstance(fast_period, int) or fast_period <= 0:
                 raise ValueError("fast_period must be a positive integer")
@@ -423,6 +525,7 @@ class Engine:
             "orders": self.all_orders(),
             "quotes": self.get_quotes(),
             "config": {
+                "strategy_type": self.strategy.strategy_type,
                 "fast_period": self.strategy.fast_period,
                 "slow_period": self.strategy.slow_period,
                 "order_quantity": self.order_quantity,

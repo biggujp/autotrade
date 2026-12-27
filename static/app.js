@@ -17,13 +17,14 @@ const $ = (id) => document.getElementById(id);
 
 async function refresh() {
   try {
-    const [portfolio, q, o, auto] = await Promise.all([
+    const [portfolio, q, o, auto, cfg] = await Promise.all([
       api('/api/portfolio'),
       api('/api/market/quotes'),
       api('/api/orders'),
       api('/api/automation'),
+      api('/api/config'),
     ]);
-    snapshot = { cash: portfolio.cash, total: portfolio.total_value, positions: portfolio.positions };
+    snapshot = { cash: portfolio.cash, total: portfolio.total_value, positions: portfolio.positions, config: cfg };
     quotes = q.quotes;
     orders = o.orders;
     renderDashboard(portfolio);
@@ -155,6 +156,9 @@ function setAutomationAction(action) {
     .catch((e) => console.error(e));
 }
 
+$('ord-type').addEventListener('change', () => {
+  $('ord-limit').disabled = $('ord-type').value !== 'LIMIT';
+});
 $('btn-place').addEventListener('click', placeOrder);
 $('btn-save-config').addEventListener('click', saveConfig);
 $('btn-start').addEventListener('click', () => setAutomationAction('start'));
