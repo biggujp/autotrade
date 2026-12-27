@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>AutoTrade Web</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="app-header">
+  <div class="brand">AutoTrade Web</div>
+  <div class="conn" id="conn">connecting…</div>
+</header>
+<main>
+<section id="view-dashboard" data-tab="dashboard">
+  <div class="card">
+    <h2>Portfolio</h2>
+    <div class="kv"><span>Cash</span><span id="cash">–</span></div>
+    <div class="kv"><span>Total value</span><span id="total">–</span></div>
+  </div>
+  <div class="card">
+    <h2>Positions</h2>
+    <ul id="positions">–</ul>
+  </div>
+</section>
+
+<section id="view-markets" data-tab="markets" hidden>
+  <div class="card">
+    <h2>Markets</h2>
+    <ul id="quotes">–</ul>
+  </div>
+  <div class="card hidden" id="quote-detail">
+    <h2 id="quote-detail-title">–</h2>
+    <div id="quote-detail-price">–</div>
+    <svg id="sparkline" width="100%" height="60" viewBox="0 0 100 30"></svg>
+  </div>
+</section>
+
+<section id="view-automation" data-tab="automation" hidden>
+  <div class="card">
+    <h2>Strategy</h2>
+    <label>fast period <input id="cfg-fast" type="number" min="1"></label>
+    <label>slow period <input id="cfg-slow" type="number" min="2"></label>
+    <label>order qty <input id="cfg-qty" type="number" min="1"></label>
+    <button id="btn-save-config">Save config</button>
+  </div>
+  <div class="card">
+    <h2>Automation</h2>
+    <div class="btn-row">
+      <button id="btn-start">Start automation</button>
+      <button id="btn-pause">Pause</button>
+      <button id="btn-stop">Stop</button>
+      <button id="btn-resume">Resume</button>
+    </div>
+    <div class="kv"><span>Enabled</span><span id="auto-enabled">–</span></div>
+    <div class="kv"><span>Paused</span><span id="auto-paused">–</span></div>
+  </div>
+</section>
+
+<section id="view-orders" data-tab="orders" hidden>
+  <div class="card">
+    <h2>Place order</h2>
+    <select id="ord-symbol"></select>
+    <select id="ord-side"><option>BUY</option><option>SELL</option></select>
+    <select id="ord-type"><option>MARKET</option><option>LIMIT</option></select>
+    <input id="ord-qty" type="number" min="1" value="1">
+    <input id="ord-limit" type="number" step="0.01" placeholder="limit price">
+    <button id="btn-place">Place order</button>
+    <div id="order-form-msg" class="msg"></div>
+  </div>
+  <div class="card">
+    <h2>Orders</h2>
+    <ul id="orders">–</ul>
+  </div>
+</section>
+</main>
+<nav>
+  <button data-tab="dashboard" class="tab active">Dashboard</button>
+  <button data-tab="markets" class="tab">Markets</button>
+  <button data-tab="automation" class="tab">Automation</button>
+  <button data-tab="orders" class="tab">Orders</button>
+</nav>
+<script src="app.js"></script>
+</body>
+</html>
