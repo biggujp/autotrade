@@ -15,7 +15,7 @@ import asyncio
 import random
 import uuid
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 SYMBOLS = ["AAPL", "MSFT", "GOOGL", "AMZN", "TSLA", "NVDA"]
 DEFAULT_BASES = {
@@ -91,33 +91,66 @@ class Order:
 
 
 class MarketData:
-    """Simulated market: random-walk prices and a short bar history per symbol."""
+    """Market data: live Webull snapshots or fallback prices, with a short bar history per symbol.
+
+    If `price_source` is given (callable taking a list of symbols and returning
+    a dict symbol -> latest price), prices are refreshed from it each tick.
+    If no price_source is available, the last known prices are retained (no random walk).
+    """
 
     def __init__(self, symbols: Optional[List[str]] = None, bases: Optional[Dict[str, float]] = None,
-                 seed: int = 42):
+                 seed: int = 42,
+                 price_source: Optional[Callable[[List[str]], Dict[str, float]]] = None):
         self.symbols: List[str] = list(symbols) if symbols else list(SYMBOLS)
         self.bases: Dict[str, float] = dict(bases) if bases else dict(DEFAULT_BASES)
-        self.rng: random.Random = random.Random(seed)
+        self.price_source: Optional[Callable[[List[str]], Dict[str, float]]] = price_source
         self.prices: Dict[str, float] = {}
         # symbol -> list of (timestamp, price)
         self.history: Dict[str, List[Tuple[datetime, float]]] = {s: [] for s in self.symbols}
 
     def start(self) -> None:
+        if self.price_source is not None:
+            try:
+                prices = self.price_source(list(self.symbols))
+            except Exception:
+                prices = {}
+            for s in self.symbols:
+                price = prices.get(s, self.bases.get(s, 100.0))
+                self.prices[s] = float(price)
+                self.history[s].append((utcnow(), self.prices[s]))
+        else:
+            # No price source: keep last known prices, do not generate random walk
+            for s in self.symbols:
+                if s not in self.prices:
+                    price = self.bases.get(s, 100.0)
+                    self.prices[s] = price
+                self.history[s].append((utcnow(), self.prices.get(s, 100.0)))
+
+    def update_symbols(self, symbols: List[str]) -> None:
+        """Replace the watchlist of symbols and reset prices from the price_source."""
+        self.symbols = list(symbols)
+        self.prices = {s: self.prices.get(s, 100.0) for s in self.symbols}
+        self.history = {s: [] for s in self.symbols}
+        # Initialize history from current prices
         for s in self.symbols:
-            price = self.bases.get(s, 100.0)
-            self.prices[s] = price
-            self.history[s].append((utcnow(), price))
+            self.history[s].append((utcnow(), self.prices[s]))
+        # Keep history size manageable
+        for s in self.symbols:
+            if len(self.history[s]) > 300:
+                self.history[s] = self.history[s][-300:]
 
     def tick(self) -> None:
+        if self.price_source is not None:
+            try:
+                prices = self.price_source(list(self.symbols))
+            except Exception:
+                prices = {}
+            for s in self.symbols:
+                if s in prices:
+                    self.prices[s] = float(prices[s])
+        # If no price_source, retain last known prices (no random walk)
         for s in self.symbols:
-            price = self.prices[s]
-            drift = self.rng.gauss(0.0, 0.0008)
-            shock = self.rng.gauss(0.0, 0.005)
-            new_price = price * (1.0 + drift + shock)
-            if new_price <= 0:
-                new_price = price
-            self.prices[s] = new_price
-            self.history[s].append((utcnow(), new_price))
+            self.history[s].append((utcnow(), self.prices[s]))
             if len(self.history[s]) > 300:
                 self.history[s].pop(0)
 
@@ -297,8 +330,9 @@ class Engine:
                  initial_cash: float = 100_000.0,
                  automation_enabled: bool = False,
                  market: Optional[MarketData] = None,
-                 strategy: Optional[Strategy] = None):
-        self.market: MarketData = market if market is not None else MarketData(symbols)
+                 strategy: Optional[Strategy] = None,
+                 price_source: Optional[Callable[[List[str]], Dict[str, float]]] = None):
+        self.market: MarketData = market if market is not None else MarketData(symbols, price_source=price_source)
         self.market.start()
         if strategy is not None:
             self.strategy = strategy
@@ -549,6 +583,36 @@ class Engine:
                 "change_pct": round(change_pct, 4),
             })
         return quotes
+
+    def get_signals(self) -> List[dict]:
+        """Return list of symbols with strategy signals (cross_up/cross_down).
+        
+        Each entry contains:
+        - symbol: the symbol
+        - price: current price
+        - signal: "buy", "sell", or "none"
+        - strategy: the strategy type
+        """
+        signals: List[dict] = []
+        for symbol in self.market.symbols:
+            history = self.market.history[symbol]
+            cross_up, cross_down = self.strategy.evaluate(symbol, history)
+            price = self.market.last_price(symbol)
+            if cross_up:
+                signals.append({
+                    "symbol": symbol,
+                    "price": round(price, 4),
+                    "signal": "buy",
+                    "strategy": self.strategy.strategy_type,
+                })
+            elif cross_down:
+                signals.append({
+                    "symbol": symbol,
+                    "price": round(price, 4),
+                    "signal": "sell",
+                    "strategy": self.strategy.strategy_type,
+                })
+        return signals
 
     # ---------- events ----------
 

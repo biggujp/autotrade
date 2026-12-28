@@ -17,18 +17,20 @@ const $ = (id) => document.getElementById(id);
 
 async function refresh() {
   try {
-    const [portfolio, q, o, auto, cfg] = await Promise.all([
+    const [portfolio, q, o, auto, cfg, signals] = await Promise.all([
       api('/api/portfolio'),
       api('/api/market/quotes'),
       api('/api/orders'),
       api('/api/automation'),
       api('/api/config'),
+      api('/api/signals'),
     ]);
     snapshot = { cash: portfolio.cash, total: portfolio.total_value, positions: portfolio.positions, config: cfg };
     quotes = q.quotes;
     orders = o.orders;
     renderDashboard(portfolio);
     renderMarkets(quotes);
+    renderSignals(signals);
     renderOrders(orders);
     $('auto-enabled').textContent = auto.enabled ? 'ON' : 'OFF';
     $('auto-paused').textContent = auto.paused ? 'YES' : 'NO';
@@ -98,6 +100,34 @@ function renderOrders(orderList) {
   }
 }
 
+function renderSignals(signalList) {
+  const container = $('market-signals');
+  if (!container) return;
+  container.innerHTML = '';
+  if (!signalList.length) {
+    container.textContent = 'No signals';
+    return;
+  }
+  const colors = { buy: 'var(--accent)', sell: 'var(--danger)' };
+  const labels = { buy: 'ซื้อ', sell: 'ขาย' };
+  for (const s of signalList) {
+    const div = document.createElement('div');
+    div.className = 'card';
+    div.style.borderLeft = '4px solid colors.' + colors[s.signal];
+    div.innerHTML = `
+      <div class="card-header">
+        <span class="sym">${s.symbol}</span>
+        <span class="val">${s.price}</span>
+      </div>
+      <div class="card-body">
+        <span>สัญญาณ: ${labels[s.signal]}</span>
+        <span>กลยุทธ์: ${s.strategy}</span>
+      </div>
+    `;
+    container.appendChild(div);
+  }
+}
+
 function populateSymbolSelect() {
   const sel = $('ord-symbol');
   sel.innerHTML = '';
@@ -114,6 +144,7 @@ function populateConfigForm() {
   $('cfg-fast').value = snapshot.config.fast_period;
   $('cfg-slow').value = snapshot.config.slow_period;
   $('cfg-qty').value = snapshot.config.order_quantity;
+  $('cfg-strategy').value = snapshot.config.strategy_type || 'sma';
 }
 
 async function placeOrder() {
@@ -146,6 +177,7 @@ async function saveConfig() {
   if ($('cfg-fast').value) payload.fast_period = parseInt($('cfg-fast').value, 10);
   if ($('cfg-slow').value) payload.slow_period = parseInt($('cfg-slow').value, 10);
   if ($('cfg-qty').value) payload.order_quantity = parseInt($('cfg-qty').value, 10);
+  payload.strategy_type = $('cfg-strategy').value;
   await api('/api/config', { method: 'POST', body: JSON.stringify(payload) });
   await refresh();
 }

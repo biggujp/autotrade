@@ -29,6 +29,10 @@
     <h2>Markets</h2>
     <ul id="quotes">–</ul>
   </div>
+  <div class="card">
+    <h2>Signals</h2>
+    <div id="market-signals">–</div>
+  </div>
   <div class="card hidden" id="quote-detail">
     <h2 id="quote-detail-title">–</h2>
     <div id="quote-detail-price">–</div>
@@ -41,6 +45,7 @@
     <h2>Strategy</h2>
     <label>fast period <input id="cfg-fast" type="number" min="1"></label>
     <label>slow period <input id="cfg-slow" type="number" min="2"></label>
+    <label>strategy <select id="cfg-strategy"><option value="sma">SMA Cross</option><option value="ema">EMA Cross</option><option value="rs">RS Rating</option><option value="smc">Smart Money Concepts</option></select></label>
     <label>order qty <input id="cfg-qty" type="number" min="1"></label>
     <button id="btn-save-config">Save config</button>
   </div>

@@ -4,7 +4,9 @@ A responsive web app for a stock automation trading system, built with **Python 
 
 The app is based on the Webull Trading API docs (https://developer.webull.co.th/apis/docs/trade-api/getting-started):
 account list → place stock order (limit/market) → modify/replace → cancel → order status events.
-For development it uses a **simulated market** (random-walk ticks) and **paper trading** (no real orders). To go live, plug the official Webull Python SDK (`webull-openapi-python-sdk`) into the engine — see "Going live" in README.
+For development it uses a **simulated market** (random-walk ticks) and **paper trading** (no real orders). To go live, use the Webull OpenAPI client included in `app/webull_client.py` — see "Going live" in README.
+
+If Webull credentials are configured, the market simulation switches to real data: `MarketData` accepts a `price_source` (backed by the Webull snapshot endpoint) and the engine refreshes symbol prices from Webull on every tick (same 6 symbols: AAPL, MSFT, GOOGL, AMZN, TSLA, NVDA).
 
 ## Structure
 
@@ -12,13 +14,15 @@ For development it uses a **simulated market** (random-walk ticks) and **paper t
 trading-webapp/
 ├── app/
 │   ├── engine.py      # market simulator, SMA-crossing strategy, order manager, positions/cash
-│   └── main.py       # FastAPI app: REST + WebSocket + static UI mount
+│   ├── main.py       # FastAPI app: REST + WebSocket + static UI mount + Webull endpoints
+│   └── webull_client.py  # Webull OpenAPI client (signed HTTP + token bootstrap)
 ├── static/
 │   ├── index.html    # mobile-first single page (Dashboard / Markets / Automation / Orders)
 │   ├── style.css
 │   └── app.js
 ├── requirements.txt
 ├── run.sh
+├── webull_credentials.json  # local only (gitignored): app_key, app_secret, token
 └── README.md
 ```
 
@@ -72,9 +76,21 @@ WebSocket events: `tick` (prices), `order` (order state change), `positions` (po
 
 ## Going live (Webull)
 
-The Webull docs flow: get account list (`account_v2.get_account_list`), place stock orders via v3 (`place_order`), modify with `modify_orders` / `replace_order`, cancel with `cancel_order`, and subscribe to order status via gRPC (`TradeEventsClient`, `ORDER_STATUS_CHANGED`).
+A raw-HTTP Webull client (`app/webull_client.py`) is included: every request is signed (HMAC-SHA256, see https://developer.webull.co.th/apis/docs/authentication/signature.md) and the first token is created via `POST /auth/tokens/create`. The token must then be verified in the Webull app (Menu > Messages > OpenAPI Notifications > Check Now > Authorize); afterwards it is reused via the `x-access-token` header.
 
-To connect the real API, replace the `MarketData` / `OrderManager` / strategy part of `app/engine.py` with the Webull SDK equivalents (market data via Market Data API HTTP endpoints; orders via the v3 order API; events via gRPC stream). No credentials are needed for the simulated/paper version.
+Credentials are read from `webull_credentials.json` (gitignored; create it with `app_key`, `app_secret`, and optionally `token`) or from env vars `WEBULL_APP_KEY`, `WEBULL_APP_SECRET`, `WEBULL_ACCESS_TOKEN`.
+
+Webull endpoints (defined in `app/main.py`):
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/webull/status` | token status |
+| GET | `/api/webull/accounts` | account list |
+| GET | `/api/webull/positions` | positions (optional `?account_id=`) |
+| POST | `/api/webull/orders` | place order `{symbol, side, order_type, quantity, limit_price?}` |
+| POST | `/api/webull/orders/cancel` | cancel `{account_id, client_order_id}` |
+
+Notes: order placement maps the webapp order fields to the Webull v3 order payload (`build_new_order` in `app/webull_client.py`); until the token is verified in the Webull app these endpoints return 409. The simulated/paper version (no credentials) is unchanged.
 
 ## Notes
 
